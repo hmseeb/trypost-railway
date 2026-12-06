@@ -30,6 +30,31 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# 0. No whiteouts. Railway's runtime did not honor upstream's layer deletions
+#    (.wh.packages.php): a Laravel manifest listing the dev-only Pail provider
+#    came back and every boot died with 'Class "Laravel\Pail\PailServiceProvider"
+#    not found', while local Docker booted fine. The image must be flat.
+WH_TAR=$(mktemp)
+docker save "$IMAGE" -o "$WH_TAR"
+wh=$(python3 - "$WH_TAR" <<'PY'
+import sys, tarfile
+outer = tarfile.open(sys.argv[1])
+hits = []
+for m in outer.getmembers():
+    if not m.isfile() or m.size < 1024:
+        continue
+    try:
+        inner = tarfile.open(fileobj=outer.extractfile(m), mode="r:*")
+        hits += [n for n in inner.getnames() if "/.wh." in "/" + n]
+    except tarfile.TarError:
+        pass  # config / manifest json blobs
+print("\n".join(hits[:10]))
+PY
+)
+rm -f "$WH_TAR"
+[ -z "$wh" ] || fail "image layers contain whiteouts Railway will not honor: $wh"
+ok "image has no whiteout entries"
+
 # 1. Static: the compiled bundle must not point Echo at localhost:8080.
 assets=$(docker run --rm --entrypoint sh "$IMAGE" -c 'cat public/build/assets/*.js')
 grep -qF 'wsHost:`localhost`' <<<"$assets" && fail "bundle still has wsHost:\`localhost\`"

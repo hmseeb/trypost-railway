@@ -1,0 +1,12 @@
+{
+  "projectId": "ab17a4db-a331-4a8a-9539-4fbadfcc97bf",
+  "environmentId": "ac5a4673-a20b-45fc-94c1-2d46d180c8c0",
+  "services": {
+    "TryPost": "0a0b82ae-e495-4894-9191-eff32c1b7a61",
+    "Postgres": "c91864b8-a2d6-44c0-a516-b9a0e0f07d6e",
+    "Redis": "66fb6da4-f152-4ea4-8aff-5cd26ed9df80"
+  },
+  "domains": {
+    "TryPost": "https://trypost-production-248e8d52.up.railway.app"
+  }
+}
