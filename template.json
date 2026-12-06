@@ -1,0 +1,270 @@
+{
+  "$note": "Build sheet for TryPost (trypostit/trypost, AGPL-3.0, v2.1.0 released 2026-11-19, tag commit 92566ee). Upstream's compose.prod.yaml runs ONE app container (nginx :80, php-fpm, Reverb :8080, Horizon, scheduler under supervisord) plus Postgres and Redis; that maps 1:1 onto Railway, and the single container is also what lets uploads share one volume. Image is ghcr.io/hmseeb/trypost-railway, a thin wrapper FROM ghcr.io/trypostit/trypost:2.1.0 (Dockerfile in this dir) that fixes the three things that make the stock image unusable on a PaaS: (1) the Reverb client is compiled as ws://localhost:8080 (release-docker.yml passes no VITE_REVERB_HOST), patched to the page's own host and scheme; (2) the entrypoint exits in production without PASSPORT_PRIVATE_KEY/PUBLIC_KEY, which a template cannot generate, so boot.sh generates a pair once onto the volume; (3) self-hosted /register is 404 without an invite and the only seeder is admin@trypost.it/password, so boot.sh seeds the deployer's account when the users table is empty. Incumbent /deploy/trypost (TryPost.it, :latest, 6 deploys) has none of the three, no volume, and cannot be logged into. upsert.py strips every $note key and mints fresh UUIDs.",
+  "name": "TryPost (Auto Setup)",
+  "services": {
+    "TryPost": {
+      "icon": "https://raw.githubusercontent.com/trypostit/trypost/v2.1.0/public/favicon.svg",
+      "source": {
+        "image": "ghcr.io/hmseeb/trypost-railway:2.1.0"
+      },
+      "deploy": {
+        "$note": "No start command: Railway then runs the image ENTRYPOINT (railway-boot.sh -> upstream entrypoint.sh -> supervisord). /up is Laravel's health route and only answers once migrations ran and nginx+php-fpm are up. nginx listens on 80 and [::]:80, so the v4 healthchecker and v6 private network both reach it.",
+        "healthcheckPath": "/up",
+        "restartPolicyType": "ON_FAILURE",
+        "restartPolicyMaxRetries": 10
+      },
+      "networking": {
+        "port": 80
+      },
+      "volumeMounts": {
+        "$note": "storage/app holds uploaded media (FILESYSTEM_DISK=public) and the generated Passport keys (.railway/passport). Same path upstream's compose mounts.",
+        "mountPath": "/var/www/html/storage/app"
+      },
+      "variables": {
+        "TRYPOST_ADMIN_EMAIL": {
+          "description": "Email for your TryPost login. Your account is created with it on first boot (public signup is closed on self-hosted TryPost)."
+        },
+        "TRYPOST_ADMIN_PASSWORD": {
+          "defaultValue": "${{secret(24)}}",
+          "description": "Password for your first login. Generated for you; read it here after deploy and change it in Settings. Only used while no account exists yet."
+        },
+        "ADMIN_EMAILS": {
+          "defaultValue": "${{TRYPOST_ADMIN_EMAIL}}",
+          "description": "Comma-separated emails allowed to open the Horizon queue dashboard at /horizon."
+        },
+        "PORT": {
+          "defaultValue": "80",
+          "description": "Port nginx listens on inside the container; the public domain targets it. Railway would otherwise inject 8080, which is Reverb's internal port."
+        },
+        "APP_NAME": {
+          "defaultValue": "TryPost",
+          "description": "Name shown in the app and in emails."
+        },
+        "APP_ENV": {
+          "defaultValue": "production",
+          "description": "Laravel environment."
+        },
+        "APP_DEBUG": {
+          "defaultValue": "false",
+          "description": "Show stack traces in the browser. Keep false on a public URL."
+        },
+        "APP_KEY": {
+          "defaultValue": "${{secret(32)}}",
+          "description": "Laravel encryption key (32 characters). Encrypts sessions and stored social tokens; changing it disconnects every channel."
+        },
+        "APP_URL": {
+          "defaultValue": "https://${{RAILWAY_PUBLIC_DOMAIN}}",
+          "description": "Public URL. Social OAuth callbacks are built from it. Change it when you add a custom domain."
+        },
+        "SELF_HOSTED": {
+          "defaultValue": "true",
+          "description": "Self-hosted mode: no billing, every feature unlocked, signup by invite only."
+        },
+        "TRUSTED_PROXIES": {
+          "defaultValue": "*",
+          "description": "Trust Railway's edge for X-Forwarded-Proto and client IPs. Upstream's default trusts only Cloudflare ranges, which makes Laravel think requests are plain http."
+        },
+        "LOG_CHANNEL": {
+          "defaultValue": "stderr",
+          "description": "Send Laravel logs to Railway's log view instead of a file on disk."
+        },
+        "LOG_LEVEL": {
+          "defaultValue": "info",
+          "description": "Minimum log level."
+        },
+        "DB_CONNECTION": {
+          "defaultValue": "pgsql",
+          "description": "Database driver."
+        },
+        "DB_HOST": {
+          "defaultValue": "${{Postgres.PGHOST}}",
+          "description": "Postgres host (private network)."
+        },
+        "DB_PORT": {
+          "defaultValue": "${{Postgres.PGPORT}}",
+          "description": "Postgres port."
+        },
+        "DB_DATABASE": {
+          "defaultValue": "${{Postgres.PGDATABASE}}",
+          "description": "Postgres database."
+        },
+        "DB_USERNAME": {
+          "defaultValue": "${{Postgres.PGUSER}}",
+          "description": "Postgres user."
+        },
+        "DB_PASSWORD": {
+          "defaultValue": "${{Postgres.PGPASSWORD}}",
+          "description": "Postgres password."
+        },
+        "REDIS_HOST": {
+          "defaultValue": "${{Redis.REDISHOST}}",
+          "description": "Redis host (private network). Queues, cache and Horizon live here."
+        },
+        "REDIS_PORT": {
+          "defaultValue": "${{Redis.REDISPORT}}",
+          "description": "Redis port."
+        },
+        "REDIS_PASSWORD": {
+          "defaultValue": "${{Redis.REDIS_PASSWORD}}",
+          "description": "Redis password."
+        },
+        "QUEUE_CONNECTION": {
+          "defaultValue": "redis",
+          "description": "Queue backend (Horizon)."
+        },
+        "CACHE_STORE": {
+          "defaultValue": "redis",
+          "description": "Cache backend."
+        },
+        "SESSION_DRIVER": {
+          "defaultValue": "database",
+          "description": "Session storage."
+        },
+        "BROADCAST_CONNECTION": {
+          "defaultValue": "reverb",
+          "description": "Realtime broadcaster (Reverb runs inside this container)."
+        },
+        "REVERB_APP_ID": {
+          "defaultValue": "1001",
+          "description": "Reverb app id."
+        },
+        "REVERB_APP_KEY": {
+          "defaultValue": "trypost-reverb-key",
+          "description": "Reverb public app key. Must stay trypost-reverb-key: it is compiled into the browser bundle."
+        },
+        "REVERB_APP_SECRET": {
+          "defaultValue": "${{secret(32)}}",
+          "description": "Reverb app secret, used server-side to sign broadcasts."
+        },
+        "REVERB_HOST": {
+          "defaultValue": "localhost",
+          "description": "Where the server publishes broadcasts: Reverb inside this container. Browsers connect through nginx on the public domain instead."
+        },
+        "REVERB_PORT": {
+          "defaultValue": "8080",
+          "description": "Internal Reverb port."
+        },
+        "REVERB_SCHEME": {
+          "defaultValue": "http",
+          "description": "Internal Reverb scheme."
+        },
+        "FILESYSTEM_DISK": {
+          "defaultValue": "public",
+          "description": "Media storage. public = the attached volume. Set r2 or s3 plus their keys to use object storage."
+        },
+        "MAIL_MAILER": {
+          "defaultValue": "log",
+          "description": "Mail transport. log writes emails to the logs; set smtp plus MAIL_HOST, MAIL_PORT, MAIL_USERNAME, MAIL_PASSWORD to send invites and password resets."
+        },
+        "MAIL_FROM_ADDRESS": {
+          "defaultValue": "hello@example.com",
+          "description": "Sender address for outgoing email."
+        },
+        "MAIL_FROM_NAME": {
+          "defaultValue": "TryPost",
+          "description": "Sender name for outgoing email."
+        }
+      }
+    },
+    "Postgres": {
+      "icon": "https://devicons.railway.app/i/postgresql.svg",
+      "source": {
+        "image": "ghcr.io/railwayapp-templates/postgres-ssl:18"
+      },
+      "deploy": {
+        "requiredMountPath": "/var/lib/postgresql/data"
+      },
+      "volumeMounts": {
+        "mountPath": "/var/lib/postgresql/data"
+      },
+      "variables": {
+        "PGDATA": {
+          "defaultValue": "/var/lib/postgresql/data/pgdata",
+          "description": "Location where the database will be initialized"
+        },
+        "PGHOST": {
+          "defaultValue": "${{RAILWAY_PRIVATE_DOMAIN}}",
+          "description": "Railway Private Domain Name."
+        },
+        "PGPORT": {
+          "defaultValue": "5432",
+          "description": "Port to connect to Postgres."
+        },
+        "PGUSER": {
+          "defaultValue": "${{ POSTGRES_USER }}",
+          "description": "Required variable for Data panel"
+        },
+        "PGDATABASE": {
+          "defaultValue": "${{POSTGRES_DB}}",
+          "description": "Required variable for the data panel."
+        },
+        "PGPASSWORD": {
+          "defaultValue": "${{POSTGRES_PASSWORD}}",
+          "description": "Required variable for Data panel"
+        },
+        "POSTGRES_DB": {
+          "defaultValue": "railway",
+          "description": "Default database created when image is started."
+        },
+        "DATABASE_URL": {
+          "defaultValue": "postgresql://${{PGUSER}}:${{POSTGRES_PASSWORD}}@${{RAILWAY_PRIVATE_DOMAIN}}:5432/${{PGDATABASE}}",
+          "description": "URL to connect to Postgres database."
+        },
+        "POSTGRES_USER": {
+          "defaultValue": "postgres",
+          "description": "User to connect to Postgres DB"
+        },
+        "SSL_CERT_DAYS": {
+          "defaultValue": "820",
+          "description": "SSL certificate expiry in days."
+        },
+        "POSTGRES_PASSWORD": {
+          "defaultValue": "${{ secret(32, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ\") }}",
+          "description": "Password to connect to DB"
+        },
+        "RAILWAY_DEPLOYMENT_DRAINING_SECONDS": {
+          "defaultValue": "60",
+          "description": "Allow Postgres to cleanly shut down"
+        }
+      }
+    },
+    "Redis": {
+      "icon": "https://cdn.sanity.io/images/sy1jschh/production/0ce0bfdcfbdbf69662b1116671f97c2dd788b655-157x157.svg",
+      "source": {
+        "image": "redis:8.2"
+      },
+      "deploy": {
+        "startCommand": "/bin/sh -c \"rm -rf $RAILWAY_VOLUME_MOUNT_PATH/lost+found/ && exec docker-entrypoint.sh redis-server --requirepass $REDIS_PASSWORD --save 60 1 --dir $RAILWAY_VOLUME_MOUNT_PATH\""
+      },
+      "volumeMounts": {
+        "mountPath": "/data"
+      },
+      "variables": {
+        "REDISHOST": {
+          "defaultValue": "${{RAILWAY_PRIVATE_DOMAIN}}",
+          "description": "Private network hostname of the Redis service"
+        },
+        "REDISPORT": {
+          "defaultValue": "6379",
+          "description": "Port that Redis listens on"
+        },
+        "REDISUSER": {
+          "defaultValue": "default",
+          "description": "Username for authenticating with Redis"
+        },
+        "REDIS_URL": {
+          "defaultValue": "redis://${{ REDISUSER }}:${{ REDIS_PASSWORD }}@${{ REDISHOST }}:${{ REDISPORT }}",
+          "description": "Connection string for connecting to Redis using the private network"
+        },
+        "REDISPASSWORD": {
+          "defaultValue": "${{REDIS_PASSWORD}}",
+          "description": "Alias of REDIS_PASSWORD"
+        },
+        "REDIS_PASSWORD": {
+          "defaultValue": "${{ secret(32, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ\") }}",
+          "description": "Randomly generated password for authenticating with Redis"
+        }
+      }
+    }
+  }
+}
