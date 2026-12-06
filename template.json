@@ -28,9 +28,14 @@
           "defaultValue": "${{secret(24)}}",
           "description": "Password for your first login. Generated for you; read it here after deploy and change it in Settings. Only used while no account exists yet."
         },
-        "ADMIN_EMAILS": {
+        "HORIZON_ALLOWED_EMAILS": {
+          "$note": "v2.1.0 gates /horizon on config('horizon.allowed_emails') = HORIZON_ALLOWED_EMAILS. Upstream main renamed it to ADMIN_EMAILS (not yet released); both are set so an image bump keeps access.",
           "defaultValue": "${{TRYPOST_ADMIN_EMAIL}}",
           "description": "Comma-separated emails allowed to open the Horizon queue dashboard at /horizon."
+        },
+        "ADMIN_EMAILS": {
+          "defaultValue": "${{HORIZON_ALLOWED_EMAILS}}",
+          "description": "Same list under the name newer TryPost releases read. Keep it equal to HORIZON_ALLOWED_EMAILS."
         },
         "PORT": {
           "defaultValue": "80",
