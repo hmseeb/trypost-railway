@@ -23,16 +23,16 @@ import rw  # noqa: E402
 from upsert import strip_notes  # noqa: E402
 
 HERE = pathlib.Path(__file__).parent
-SECRET = re.compile(r'^\$\{\{\s*secret\((\d+)(?:,\s*"([^"]+)")?\)\s*\}\}$')
+SECRET = re.compile(r'\$\{\{\s*secret\((\d+)(?:,\s*"([^"]+)")?\)\s*\}\}')
 
 
 def live_value(v):
     """A live project cannot evaluate ${{secret()}}; generate the literal here."""
-    m = SECRET.match(v)
-    if not m:
-        return v
-    alphabet = m.group(2) or string.ascii_letters + string.digits
-    return "".join(secrets.choice(alphabet) for _ in range(int(m.group(1))))
+    def generate(match):
+        alphabet = match.group(2) or string.ascii_letters + string.digits
+        return "".join(secrets.choice(alphabet) for _ in range(int(match.group(1))))
+
+    return SECRET.sub(generate, v)
 
 
 def main():

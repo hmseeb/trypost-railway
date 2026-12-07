@@ -26,7 +26,7 @@
           "description": "Email for your TryPost login. Your account is created with it on first boot (public signup is closed on self-hosted TryPost)."
         },
         "TRYPOST_ADMIN_PASSWORD": {
-          "defaultValue": "${{secret(24)}}",
+          "defaultValue": "Aa1!${{secret(24)}}",
           "description": "Password for your first login. Generated for you; read it here after deploy and change it in Settings. Only used while no account exists yet."
         },
         "HORIZON_ALLOWED_EMAILS": {
